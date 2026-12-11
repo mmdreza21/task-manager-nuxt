@@ -18,6 +18,20 @@ This app provides a smooth experience for **authentication**, **public notes**, 
 
 ## ⚙️ Features
 
+### 🎮 Unity games
+
+`/games/EchoesOfEndlessAdventure` uses the shared `GamePage.vue` player, like the other Unity games.
+Its WebGL files live under `public/EchoesOfEndlessAdventure/`.
+
+- Desktop keyboard/mouse is recommended; controls and browser-save guidance are shown below the game.
+- Loading failures show Retry and Back controls instead of a blocking alert.
+- The canvas receives keyboard focus after loading and when clicked.
+- Brotli build files need both the correct MIME type and `Content-Encoding: br`.
+  Development requests are handled early by `devServerHandlers` in `nuxt.config.ts`,
+  while production uses the existing Nitro middleware and Vercel headers.
+- `npm run build` checks the website build. The Unity project's
+  `Tools/Publish-Web.ps1` copies a verified WebGL build into this checkout; it does not deploy or push.
+
 ### 🔐 Authentication System
 
 - JWT-based login integrated with the NestJS backend  

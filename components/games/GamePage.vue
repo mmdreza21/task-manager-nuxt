@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from "vue";
+import { nextTick, onMounted, onUnmounted, ref } from "vue";
 import { useRouter } from "vue-router";
 
 interface Props {
@@ -10,6 +10,7 @@ interface Props {
   dataFile: string;
   frameworkFile: string;
   codeFile: string;
+  streamingAssetsPath?: string;
 
   companyName?: string;
   productName?: string;
@@ -24,6 +25,7 @@ const props = withDefaults(defineProps<Props>(), {
   productVersion: "1.0",
   width: "960",
   height: "600",
+  streamingAssetsPath: "StreamingAssets",
 });
 
 const router = useRouter();
@@ -33,9 +35,19 @@ const unityCanvas = ref<HTMLCanvasElement | null>(null);
 const loading = ref(true);
 const progress = ref(0);
 const isFullscreen = ref(false);
+const loadError = ref("");
 
 let unityInstance: any = null;
 let loaderScript: HTMLScriptElement | null = null;
+let disposed = false;
+
+function focusGame() {
+  unityCanvas.value?.focus({ preventScroll: true });
+}
+
+function retryLoad() {
+  window.location.reload();
+}
 
 async function loadUnityLoader(src: string) {
   return new Promise<void>((resolve, reject) => {
@@ -53,20 +65,22 @@ async function loadUnityLoader(src: string) {
     loaderScript.src = src;
 
     loaderScript.onload = () => resolve();
-    loaderScript.onerror = reject;
+    loaderScript.onerror = () =>
+      reject(new Error("The Unity loader could not be downloaded. Check your connection and that the web build is available."));
 
     document.body.appendChild(loaderScript);
   });
 }
 
-function goBack() {
+async function goBack() {
   if (unityInstance) {
+    const instance = unityInstance;
+    unityInstance = null;
     try {
-      unityInstance.Quit();
+      await instance.Quit();
     } catch (e) {
       console.warn(e);
     }
-    unityInstance = null;
   }
   router.push("/games");
 }
@@ -120,9 +134,10 @@ onMounted(async () => {
     document.addEventListener("webkitfullscreenchange", onFullscreenChange);
 
     await loadUnityLoader(`${props.buildPath}/${props.loaderFile}`);
+    if (disposed || !unityCanvas.value) return;
 
     // @ts-ignore
-    unityInstance = await createUnityInstance(
+    const instance = await createUnityInstance(
       unityCanvas.value,
       {
         arguments: [],
@@ -133,7 +148,7 @@ onMounted(async () => {
 
         codeUrl: `${props.buildPath}/${props.codeFile}`,
 
-        streamingAssetsUrl: "StreamingAssets",
+        streamingAssetsUrl: props.streamingAssetsPath,
 
         companyName: props.companyName,
         productName: props.productName,
@@ -143,15 +158,26 @@ onMounted(async () => {
         progress.value = Math.round(p * 100);
       },
     );
+    if (disposed) {
+      await instance.Quit();
+      return;
+    }
+    unityInstance = instance;
 
     loading.value = false;
+    await nextTick();
+    focusGame();
   } catch (err) {
+    if (disposed) return;
     console.error(err);
-    alert(err);
+    loadError.value =
+      err instanceof Error ? err.message : String(err || "The game could not load.");
+    loading.value = false;
   }
 });
 
 onUnmounted(async () => {
+  disposed = true;
   // Remove event listeners
   document.removeEventListener("fullscreenchange", onFullscreenChange);
   document.removeEventListener("webkitfullscreenchange", onFullscreenChange);
@@ -172,12 +198,17 @@ onUnmounted(async () => {
     loaderScript = null;
   }
 
-  // Cleanup Unity globals
-  // @ts-ignore
-  delete window.createUnityInstance;
-
-  // @ts-ignore
-  delete window.Module;
+  // Cleanup Unity globals. Script-declared globals are not deletable, so only
+  // clear the properties when the browser allows it.
+  for (const key of ["createUnityInstance", "Module"]) {
+    try {
+      // @ts-ignore
+      delete (window as any)[key];
+    } catch {
+      // @ts-ignore
+      (window as any)[key] = undefined;
+    }
+  }
 });
 </script>
 
@@ -202,16 +233,25 @@ onUnmounted(async () => {
         <div class="mt-2">{{ progress }}%</div>
       </div>
 
+      <div v-if="loadError" class="load-error" role="alert">
+        <h2>Unable to load {{ title }}</h2>
+        <p>{{ loadError }}</p>
+        <p>Check your connection, then try again.</p>
+        <v-btn class="mt-4" color="primary" @click="retryLoad">Retry</v-btn>
+      </div>
+
       <!-- Unity Canvas -->
       <canvas
         ref="unityCanvas"
         id="unity-canvas"
-        tabindex="-1"
+        tabindex="0"
+        :aria-label="`${title} game. Click to focus keyboard controls.`"
+        @pointerdown="focusGame"
         :width="width"
         :height="height"
         class="unity-canvas"
         :style="{
-          display: loading ? 'none' : 'block',
+          display: loading || loadError ? 'none' : 'block',
         }"
       />
 
@@ -229,6 +269,7 @@ onUnmounted(async () => {
         <v-btn
           color="primary"
           variant="outlined"
+          :disabled="!!loadError"
           :prepend-icon="
             isFullscreen ? 'mdi-fullscreen-exit' : 'mdi-fullscreen'
           "
@@ -280,6 +321,17 @@ onUnmounted(async () => {
 
 .loading-overlay .mt-2 {
   color: rgba(255, 255, 255, 0.7);
+}
+
+.load-error {
+  color: #fff;
+  padding: 40px 20px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.load-error p {
+  margin-top: 12px;
 }
 
 .unity-canvas {

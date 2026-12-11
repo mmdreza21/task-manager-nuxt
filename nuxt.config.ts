@@ -1,12 +1,26 @@
 // https://nuxt.com/docs/api/configuration/nuxt-config
 import vuetify from "vite-plugin-vuetify";
 import { transformAssetUrls } from "vite-plugin-vuetify";
+import { defineEventHandler, setHeader } from "h3";
 
 export default defineNuxtConfig({
   typescript: {
     shim: false,
   },
   devServer: { host: "0.0.0.0" },
+  // Dev public assets are served before Nitro's normal server/middleware files.
+  devServerHandlers: [
+    {
+      handler: defineEventHandler((event) => {
+        const path = event.path.split("?")[0];
+        if (!/\/Build\/[^/]+\.(?:data|framework\.js|wasm)\.br$/.test(path)) return;
+        setHeader(event, "Content-Encoding", "br");
+        setHeader(event, "Content-Type",
+          path.endsWith(".wasm.br") ? "application/wasm" :
+          path.endsWith(".js.br") ? "application/javascript" : "application/octet-stream");
+      }),
+    },
+  ],
   css: [
     "@/assets/styles/glass-theme.css",
     "~/assets/styles/style.css",

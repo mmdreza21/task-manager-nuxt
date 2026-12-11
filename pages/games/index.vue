@@ -1,5 +1,17 @@
 <script setup lang="ts">
+useHead({
+  title: "My Unity Games",
+  titleTemplate: "%s | TaskForge Games",
+});
+
 const games = [
+  {
+    title: "Echoes of Endless Adventure",
+    description:
+      "A single-player 2D action-adventure built with Unity. Explore four regions and connected side areas, discover weapons, collect coins, buy camp upgrades, and face the two-phase Vampire Lord. Includes checkpoints, browser saves, and a complete ending.",
+    genre: "Action • Adventure • RPG",
+    route: "/games/EchoesOfEndlessAdventure",
+  },
   {
     title: "Echoes of Eldoria",
     description:
